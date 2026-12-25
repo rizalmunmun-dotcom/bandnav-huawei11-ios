@@ -20,11 +20,11 @@ targets:
     platform: iOS
     sources:
       - path: BandNav
+        excludes:
+          - Info.plist
     dependencies:
       - target: BandNavShareExtension
         embed: true
-    info:
-      path: BandNav/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: id.bandnav.app
@@ -37,9 +37,9 @@ targets:
     platform: iOS
     sources:
       - path: BandNavShareExtension
+        excludes:
+          - Info.plist
       - path: BandNav/Services/MapsURLParser.swift
-    info:
-      path: BandNavShareExtension/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: id.bandnav.app.share

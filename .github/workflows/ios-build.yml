@@ -24,11 +24,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install XcodeGen (prebuilt binary)
+        run: |
+          if curl -fsSL -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip"; then
+            unzip -q xcodegen.zip
+            sudo cp xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+            sudo mkdir -p /usr/local/share/xcodegen
+            sudo cp -r xcodegen/share/xcodegen/* /usr/local/share/xcodegen/
+            rm -rf xcodegen xcodegen.zip
+          else
+            brew install xcodegen
+          fi
+          xcodegen --version
 
       - name: Generate Xcode project
-        run: xcodegen generate
+        run: |
+          xcodegen generate
+          echo "--- Main App Info.plist ---"
+          plutil -p BandNav/Info.plist
+          echo "--- Share Extension Info.plist ---"
+          plutil -p BandNavShareExtension/Info.plist
 
       - name: Show Xcode version
         run: xcodebuild -version
@@ -55,11 +70,15 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Package unsigned IPA
+      - name: Verify embedded plists & package unsigned IPA
         run: |
           mkdir -p build/Payload
           cp -r build/BandNav.xcarchive/Products/Applications/BandNav.app build/Payload/
-          ls -la build/Payload/BandNav.app/PlugIns/ || true
+          echo "--- Archived BandNav.app Info.plist ---"
+          plutil -p build/Payload/BandNav.app/Info.plist | grep -E "UIBackgroundModes|CFBundleURLSchemes|NSLocation|CFBundleDisplayName" -A 3
+          echo "--- Archived Share Extension Info.plist ---"
+          ls -la build/Payload/BandNav.app/PlugIns/
+          plutil -p build/Payload/BandNav.app/PlugIns/BandNavShareExtension.appex/Info.plist | grep -E "NSExtensionPointIdentifier|NSExtensionPrincipalClass|NSExtensionActivationSupports" -A 1
           cd build
           zip -r -9 BandNav-unsigned.ipa Payload
 
