@@ -2,8 +2,12 @@
 
 Aplikasi iOS native (Swift + SwiftUI + MapKit) untuk menampilkan notifikasi navigasi belokan (*turn-by-turn*) dan perubahan rute (`Rute berubah`) ke **Huawei Band 11** dengan format tampilan seperti foto referensi:
 
-- **Judul**: `🔁 Rute berubah` (atau ikon arah belokan `➡️ Belok kanan`, `⬅️ Belok kiri`, `⬆️ Lurus`, `🏁 Tiba di tujuan`)
-- **Isi**: `Lurus 1.6 km • Jalan Raya Tonjong`
+- **Judul**: `🔁 RUTE BERUBAH` atau arah belokan (`➡️ BELOK KANAN`, `⬅️ BELOK KIRI`, `⬆️ LURUS`, `🏁 TIBA DI TUJUAN`)
+- **Gaya panah yang bisa dipilih** (tab **Band** / **Setelan**):
+  - **Baris Panah Besar (default)**: menampilkan 3 panah besar (`➡️ ➡️ ➡️`) + jarak di baris pertama, dan nama jalan di baris kedua agar langsung terbaca saat berkendara.
+  - **Panah Ganda**: 2 panah tebal (`➡️➡️`) + judul huruf kapital.
+  - **Klasik (Foto)**: tampilan ringkas persis foto referensi (`🔁 Rute berubah` / `Lurus 1.6 km • Jalan Raya Tonjong`).
+- **Filter Bundaran (Bunderan)**: bisa dimatikan dari tab **Setelan → Filter Manuver → Notifikasi bundaran (bunderan)** agar instruksi masuk/keluar bundaran tidak dikirim ke Huawei Band 11.
 - **Ikon kuning di Band**: Ikon bawaan Huawei Health / ANCS iOS untuk aplikasi pihak ketiga (*Others*).
 
 ---

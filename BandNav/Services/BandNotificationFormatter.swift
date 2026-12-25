@@ -25,7 +25,25 @@ enum BandNotificationFormatter {
         return String(format: "%.1f km", locale: posixLocale, kilometers)
     }
 
-    static func formatBody(maneuver: ManeuverType, distanceMeters: CLLocationDistance, roadName: String?) -> String {
+    static func shouldSendNotification(for maneuver: ManeuverType, notifyRoundabouts: Bool) -> Bool {
+        if maneuver.isRoundabout && !notifyRoundabouts {
+            return false
+        }
+        return true
+    }
+
+    static func firstEligibleStepIndex(in steps: [ParsedStep], notifyRoundabouts: Bool) -> Int? {
+        guard !steps.isEmpty else { return nil }
+        if notifyRoundabouts { return 0 }
+        return steps.firstIndex { !$0.maneuver.isRoundabout }
+    }
+
+    static func formatBody(
+        maneuver: ManeuverType,
+        distanceMeters: CLLocationDistance,
+        roadName: String?,
+        style: ArrowStyle = .classic
+    ) -> String {
         if maneuver == .arrive {
             if let cleanRoad = cleanRoadName(roadName) {
                 return "Tujuan di \(cleanRoad)"
@@ -35,58 +53,109 @@ enum BandNotificationFormatter {
 
         let distanceText = formatDistance(distanceMeters)
         let actionPart = "\(maneuver.shortLabel) \(distanceText)"
+        let cleanRoad = cleanRoadName(roadName)
 
-        if let cleanRoad = cleanRoadName(roadName) {
-            return "\(actionPart) • \(cleanRoad)"
+        switch style {
+        case .bannerRow:
+            if let cleanRoad {
+                return "\(maneuver.bannerArrows)  \(actionPart)\n\(cleanRoad)"
+            }
+            return "\(maneuver.bannerArrows)  \(actionPart)"
+        case .doubleEmoji, .classic:
+            if let cleanRoad {
+                return "\(actionPart) • \(cleanRoad)"
+            }
+            return actionPart
         }
-        return actionPart
     }
 
     static func formatManeuver(
         step: ParsedStep,
-        distanceMeters: CLLocationDistance
+        distanceMeters: CLLocationDistance,
+        style: ArrowStyle = .classic
     ) -> BandNotificationPayload {
         if step.maneuver == .arrive {
+            let title: String
+            switch style {
+            case .bannerRow: title = "🏁 TIBA DI TUJUAN"
+            case .doubleEmoji: title = "🏁🏁 TIBA DI TUJUAN"
+            case .classic: title = arrivalTitle
+            }
             return BandNotificationPayload(
-                title: arrivalTitle,
-                body: formatBody(maneuver: .arrive, distanceMeters: 0, roadName: step.roadName)
+                title: title,
+                body: formatBody(maneuver: .arrive, distanceMeters: 0, roadName: step.roadName, style: style),
+                maneuver: .arrive
             )
         }
+
+        let title: String
+        switch style {
+        case .bannerRow:
+            title = "\(step.maneuver.emoji) \(step.maneuver.shortLabel.uppercased())"
+        case .doubleEmoji:
+            title = "\(step.maneuver.doubleEmoji) \(step.maneuver.shortLabel.uppercased())"
+        case .classic:
+            title = "\(step.maneuver.emoji) \(step.maneuver.shortLabel)"
+        }
+
         return BandNotificationPayload(
-            title: "\(step.maneuver.emoji) \(step.maneuver.shortLabel)",
+            title: title,
             body: formatBody(
                 maneuver: step.maneuver,
                 distanceMeters: distanceMeters,
-                roadName: step.roadName
-            )
+                roadName: step.roadName,
+                style: style
+            ),
+            maneuver: step.maneuver
         )
     }
 
     static func formatReroute(
         nextStep: ParsedStep,
-        distanceMeters: CLLocationDistance
+        distanceMeters: CLLocationDistance,
+        style: ArrowStyle = .classic
     ) -> BandNotificationPayload {
-        BandNotificationPayload(
-            title: rerouteTitle,
+        let title: String
+        switch style {
+        case .bannerRow: title = "🔁 RUTE BERUBAH"
+        case .doubleEmoji: title = "🔁🔁 RUTE BERUBAH"
+        case .classic: title = rerouteTitle
+        }
+
+        return BandNotificationPayload(
+            title: title,
             body: formatBody(
                 maneuver: nextStep.maneuver,
                 distanceMeters: distanceMeters,
-                roadName: nextStep.roadName
-            )
+                roadName: nextStep.roadName,
+                style: style
+            ),
+            maneuver: nextStep.maneuver,
+            isReroute: true
         )
     }
 
     static func formatRouteStart(
         firstStep: ParsedStep,
-        distanceMeters: CLLocationDistance
+        distanceMeters: CLLocationDistance,
+        style: ArrowStyle = .classic
     ) -> BandNotificationPayload {
-        BandNotificationPayload(
-            title: routeStartTitle,
+        let title: String
+        switch style {
+        case .bannerRow: title = "🧭 NAVIGASI DIMULAI"
+        case .doubleEmoji: title = "🧭 \(firstStep.maneuver.doubleEmoji) MULAI"
+        case .classic: title = routeStartTitle
+        }
+
+        return BandNotificationPayload(
+            title: title,
             body: formatBody(
                 maneuver: firstStep.maneuver,
                 distanceMeters: distanceMeters,
-                roadName: firstStep.roadName
-            )
+                roadName: firstStep.roadName,
+                style: style
+            ),
+            maneuver: firstStep.maneuver
         )
     }
 
@@ -112,7 +181,7 @@ enum BandNotificationFormatter {
         if lower.contains("putar balik") || lower.contains("u-turn") || lower.contains("uturn") || lower.contains("make a u") {
             return .uTurn
         }
-        if lower.contains("bundaran") || lower.contains("roundabout") || lower.contains("traffic circle") {
+        if lower.contains("bundaran") || lower.contains("bunderan") || lower.contains("roundabout") || lower.contains("traffic circle") || lower.contains("rotary") {
             return .roundabout(exit: extractExitNumber(from: lower))
         }
         if lower.contains("belok tajam kiri") || lower.contains("sharp left") {
@@ -144,15 +213,18 @@ enum BandNotificationFormatter {
 
     static func extractRoadName(from raw: String) -> String? {
         // Common Indonesian and English prepositions preceding the target road name in MapKit.
+        // Prefer destination prepositions (onto/menuju/ke) before location prepositions (on/di)
+        // and use the last match so strings like "Di bunderan keluar ke-1 ke Jalan Pemuda" extract "Jalan Pemuda".
         let patterns = [
-            #"(?i)\b(?:onto|into|toward|towards|on|via)\s+(.+)$"#,
-            #"(?i)\b(?:menuju|ke arah|ke|melalui|lewat|di)\s+(.+)$"#
+            #"(?i)\b(?:onto|into|toward|towards)\s+(.+)$"#,
+            #"(?i)\b(?:menuju|ke arah|ke|melalui|lewat)\s+(.+)$"#,
+            #"(?i)\b(?:on|via|di)\s+(.+)$"#
         ]
 
         for pattern in patterns {
             guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
             let range = NSRange(raw.startIndex..<raw.endIndex, in: raw)
-            if let match = regex.firstMatch(in: raw, options: [], range: range),
+            if let match = regex.matches(in: raw, options: [], range: range).last,
                let captureRange = Range(match.range(at: 1), in: raw) {
                 let candidate = String(raw[captureRange])
                 if let cleaned = cleanRoadName(candidate) {

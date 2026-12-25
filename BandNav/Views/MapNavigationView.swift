@@ -141,17 +141,38 @@ struct MapNavigationView: View {
     }
 
     private func activeBanner(_ payload: BandNotificationPayload) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(payload.title)
-                .font(.headline)
-                .foregroundColor(.white)
-            Text(payload.body)
-                .font(.subheadline)
-                .foregroundColor(.white.opacity(0.92))
+        let badgeColor: Color = {
+            if navigator.currentManeuver == .arrive { return .green }
+            if navigator.currentIsReroute { return .orange }
+            return .blue
+        }()
+
+        return HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(badgeColor)
+                    .frame(width: 64, height: 64)
+                Image(systemName: navigator.currentManeuver.sfSymbolName)
+                    .font(.system(size: 36, weight: .bold))
+                    .foregroundColor(.white)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(payload.title)
+                    .font(.title3.weight(.bold))
+                    .foregroundColor(.white)
+                    .lineLimit(2)
+                Text(payload.body)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(.white.opacity(0.95))
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color.black.opacity(0.86), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
     }
 
     private var bottomPanel: some View {

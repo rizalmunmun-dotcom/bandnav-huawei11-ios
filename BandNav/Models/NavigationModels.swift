@@ -52,6 +52,59 @@ enum ManeuverType: Equatable, Hashable {
         case .arrive: return "Tiba di tujuan"
         }
     }
+    var isRoundabout: Bool {
+        if case .roundabout = self { return true }
+        return false
+    }
+
+    var sfSymbolName: String {
+        switch self {
+        case .straight: return "arrow.up"
+        case .turnLeft: return "arrow.turn.up.left"
+        case .turnRight: return "arrow.turn.up.right"
+        case .slightLeft: return "arrow.up.left"
+        case .slightRight: return "arrow.up.right"
+        case .sharpLeft: return "arrow.uturn.left"
+        case .sharpRight: return "arrow.uturn.right"
+        case .uTurn: return "arrow.uturn.down"
+        case .roundabout: return "arrow.triangle.2.circlepath"
+        case .merge: return "arrow.merge"
+        case .ramp: return "arrow.down.right"
+        case .arrive: return "flag.checkered"
+        }
+    }
+
+    var bannerArrows: String {
+        "\(emoji) \(emoji) \(emoji)"
+    }
+
+    var doubleEmoji: String {
+        "\(emoji)\(emoji)"
+    }
+}
+
+enum ArrowStyle: String, CaseIterable, Identifiable {
+    case bannerRow
+    case doubleEmoji
+    case classic
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .bannerRow: return "Baris Panah Besar"
+        case .doubleEmoji: return "Panah Ganda"
+        case .classic: return "Klasik (Foto)"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .bannerRow: return "3 panah besar di baris khusus + nama jalan terpisah"
+        case .doubleEmoji: return "2 panah tebal + judul huruf kapital"
+        case .classic: return "Tampilan ringkas persis seperti foto referensi"
+        }
+    }
 }
 
 struct ParsedStep: Equatable {
@@ -63,6 +116,15 @@ struct ParsedStep: Equatable {
 struct BandNotificationPayload: Equatable {
     let title: String
     let body: String
+    let maneuver: ManeuverType?
+    let isReroute: Bool
+
+    init(title: String, body: String, maneuver: ManeuverType? = nil, isReroute: Bool = false) {
+        self.title = title
+        self.body = body
+        self.maneuver = maneuver
+        self.isReroute = isReroute
+    }
 }
 
 struct NavigationLogEntry: Identifiable, Equatable {

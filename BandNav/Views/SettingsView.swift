@@ -37,6 +37,27 @@ struct SettingsView: View {
                     }
                 }
 
+                Section {
+                    Picker("Gaya panah", selection: $navigator.arrowStyle) {
+                        ForEach(ArrowStyle.allCases) { style in
+                            Text(style.displayName).tag(style)
+                        }
+                    }
+                    Text(navigator.arrowStyle.description)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                } header: {
+                    Text("Tampilan Panah di Band")
+                }
+
+                Section {
+                    Toggle("Notifikasi bundaran (bunderan)", isOn: $navigator.notifyRoundabouts)
+                } header: {
+                    Text("Filter Manuver")
+                } footer: {
+                    Text("Jika dimatikan, peringatan masuk atau keluar bundaran tidak dikirim ke Huawei Band 11 (termasuk saat mulai rute & perubahan rute).")
+                }
+
                 Section("Pengingat Jarak Belokan") {
                     Toggle("1.0 km sebelum belok", isOn: $navigator.notifyAt1000m)
                     Toggle("500 m sebelum belok", isOn: $navigator.notifyAt500m)

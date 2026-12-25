@@ -42,6 +42,44 @@ final class BandNotificationFormatterTests: XCTestCase {
         let parsed = BandNotificationFormatter.parseInstruction("At the roundabout, take the 2nd exit onto Jl. Sudirman")
         XCTAssertEqual(parsed.maneuver, .roundabout(exit: 2))
         XCTAssertEqual(parsed.roadName, "Jl. Sudirman")
+
+        let colloquial = BandNotificationFormatter.parseInstruction("Di bunderan keluar ke-1 ke Jalan Pemuda")
+        XCTAssertEqual(colloquial.maneuver, .roundabout(exit: 1))
+        XCTAssertEqual(colloquial.roadName, "Jalan Pemuda")
+    }
+
+    func testArrowStylesMakeArrowsClearerAndLarger() {
+        let step = ParsedStep(
+            maneuver: .turnRight,
+            roadName: "Jalan Pemuda",
+            rawInstruction: "Belok kanan ke Jalan Pemuda"
+        )
+
+        let banner = BandNotificationFormatter.formatManeuver(step: step, distanceMeters: 200, style: .bannerRow)
+        XCTAssertEqual(banner.title, "➡️ BELOK KANAN")
+        XCTAssertEqual(banner.body, "➡️ ➡️ ➡️  Belok kanan 200 m\nJalan Pemuda")
+
+        let doubled = BandNotificationFormatter.formatManeuver(step: step, distanceMeters: 200, style: .doubleEmoji)
+        XCTAssertEqual(doubled.title, "➡️➡️ BELOK KANAN")
+        XCTAssertEqual(doubled.body, "Belok kanan 200 m • Jalan Pemuda")
+
+        let classic = BandNotificationFormatter.formatManeuver(step: step, distanceMeters: 200, style: .classic)
+        XCTAssertEqual(classic.title, "➡️ Belok kanan")
+        XCTAssertEqual(classic.body, "Belok kanan 200 m • Jalan Pemuda")
+    }
+
+    func testRoundaboutFilter() {
+        let roundaboutStep = ParsedStep(maneuver: .roundabout(exit: 2), roadName: "Jl. Sudirman", rawInstruction: "")
+        let rightTurnStep = ParsedStep(maneuver: .turnRight, roadName: "Jl. Pemuda", rawInstruction: "")
+
+        XCTAssertTrue(BandNotificationFormatter.shouldSendNotification(for: roundaboutStep.maneuver, notifyRoundabouts: true))
+        XCTAssertFalse(BandNotificationFormatter.shouldSendNotification(for: roundaboutStep.maneuver, notifyRoundabouts: false))
+        XCTAssertTrue(BandNotificationFormatter.shouldSendNotification(for: rightTurnStep.maneuver, notifyRoundabouts: false))
+
+        let route = [roundaboutStep, rightTurnStep]
+        XCTAssertEqual(BandNotificationFormatter.firstEligibleStepIndex(in: route, notifyRoundabouts: true), 0)
+        XCTAssertEqual(BandNotificationFormatter.firstEligibleStepIndex(in: route, notifyRoundabouts: false), 1)
+        XCTAssertNil(BandNotificationFormatter.firstEligibleStepIndex(in: [roundaboutStep], notifyRoundabouts: false))
     }
 
     func testMapsURLParserCoordinates() {

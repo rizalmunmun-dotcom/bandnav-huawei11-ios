@@ -4,23 +4,39 @@ struct BandPreviewView: View {
     @EnvironmentObject private var navigator: NavigationEngine
 
     private var previewPayload: BandNotificationPayload {
-        navigator.currentPayload ?? BandNotificationPayload(
-            title: BandNotificationFormatter.rerouteTitle,
-            body: "Lurus 1.6 km • Jalan Raya Tonjong"
-        )
+        if let active = navigator.currentPayload, navigator.isNavigating {
+            return active
+        }
+        return navigator.previewSamplePayload()
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 20) {
+                VStack(spacing: 18) {
                     huaweiBandMockup(payload: previewPayload)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Gaya Panah di Band")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.secondary)
+                        Picker("Gaya Panah", selection: $navigator.arrowStyle) {
+                            ForEach(ArrowStyle.allCases) { style in
+                                Text(style.displayName).tag(style)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        Text(navigator.arrowStyle.description)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     VStack(spacing: 12) {
                         Button {
                             navigator.sendExactPhotoTestNotification(delaySeconds: 3)
                         } label: {
-                            Label("Kirim Notif Uji (Persis Foto • 3 dtk)", systemImage: "paperplane.fill")
+                            Label("Kirim Notif Uji (3 dtk)", systemImage: "paperplane.fill")
                                 .font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
@@ -30,7 +46,8 @@ struct BandPreviewView: View {
                         Button {
                             navigator.runDemoSimulation()
                         } label: {
-                            Label("Simulasi Rute (5 Notifikasi)", systemImage: "play.fill")
+                            let count = navigator.notifyRoundabouts ? 6 : 5
+                            Label("Simulasi Rute (\(count) Notifikasi)", systemImage: "play.fill")
                                 .font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
@@ -94,14 +111,15 @@ struct BandPreviewView: View {
                     }
 
                     Text(payload.title)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.white)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Text(payload.body)
-                        .font(.system(size: 15, weight: .regular))
-                        .foregroundColor(.white.opacity(0.9))
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundColor(.white.opacity(0.95))
                         .fixedSize(horizontal: false, vertical: true)
+                        .lineSpacing(3)
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)

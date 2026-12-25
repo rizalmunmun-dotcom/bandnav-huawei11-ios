@@ -15,10 +15,18 @@ final class NavigationEngine: NSObject, ObservableObject {
     @Published var currentStepIndex: Int = 0
     @Published var distanceToNextManeuver: CLLocationDistance = 0
     @Published var currentPayload: BandNotificationPayload?
+    @Published var currentManeuver: ManeuverType = .straight
+    @Published var currentIsReroute: Bool = false
     @Published var statusMessage: String = "Siap digunakan"
     @Published var logs: [NavigationLogEntry] = []
 
     // User preferences persisted in UserDefaults
+    @Published var arrowStyle: ArrowStyle {
+        didSet { UserDefaults.standard.set(arrowStyle.rawValue, forKey: Keys.arrowStyle) }
+    }
+    @Published var notifyRoundabouts: Bool {
+        didSet { UserDefaults.standard.set(notifyRoundabouts, forKey: Keys.notifyRoundabouts) }
+    }
     @Published var offRouteThresholdMeters: Double {
         didSet { UserDefaults.standard.set(offRouteThresholdMeters, forKey: Keys.offRouteThreshold) }
     }
@@ -39,6 +47,8 @@ final class NavigationEngine: NSObject, ObservableObject {
     }
 
     private enum Keys {
+        static let arrowStyle = "bandnav.arrowStyle"
+        static let notifyRoundabouts = "bandnav.notifyRoundabouts"
         static let offRouteThreshold = "bandnav.offRouteThreshold"
         static let keepOnlyLatest = "bandnav.keepOnlyLatest"
         static let notify1000m = "bandnav.notify1000m"
@@ -61,6 +71,9 @@ final class NavigationEngine: NSObject, ObservableObject {
 
     override init() {
         let defaults = UserDefaults.standard
+        let storedStyle = defaults.string(forKey: Keys.arrowStyle).flatMap(ArrowStyle.init(rawValue:))
+        self.arrowStyle = storedStyle ?? .bannerRow
+        self.notifyRoundabouts = defaults.object(forKey: Keys.notifyRoundabouts) as? Bool ?? true
         let storedThreshold = defaults.double(forKey: Keys.offRouteThreshold)
         self.offRouteThresholdMeters = storedThreshold > 0 ? storedThreshold : 45
         self.keepOnlyLatestNotification = defaults.object(forKey: Keys.keepOnlyLatest) as? Bool ?? true
@@ -176,11 +189,21 @@ final class NavigationEngine: NSObject, ObservableObject {
         statusMessage = "Navigasi dihentikan"
     }
 
-    func sendExactPhotoTestNotification(delaySeconds: TimeInterval = 3) {
-        let payload = BandNotificationPayload(
-            title: BandNotificationFormatter.rerouteTitle,
-            body: "Lurus 1.6 km • Jalan Raya Tonjong"
+    func previewSamplePayload() -> BandNotificationPayload {
+        let sample = ParsedStep(
+            maneuver: .straight,
+            roadName: "Jalan Raya Tonjong",
+            rawInstruction: "Lurus ke Jalan Raya Tonjong"
         )
+        return BandNotificationFormatter.formatReroute(
+            nextStep: sample,
+            distanceMeters: 1600,
+            style: arrowStyle
+        )
+    }
+
+    func sendExactPhotoTestNotification(delaySeconds: TimeInterval = 3) {
+        let payload = previewSamplePayload()
         dispatch(payload: payload, delaySeconds: delaySeconds)
         statusMessage = delaySeconds > 0
             ? "Notif uji dikirim dalam \(Int(delaySeconds)) dtk — kunci layar iPhone!"
@@ -190,30 +213,48 @@ final class NavigationEngine: NSObject, ObservableObject {
     func runDemoSimulation() {
         stopSimulation()
         statusMessage = "Simulasi berjalan (cek Huawei Band 11)..."
+        let style = arrowStyle
+        let includeRoundabouts = notifyRoundabouts
         simulationTask = Task { [weak self] in
             guard let self else { return }
-            let sequence: [BandNotificationPayload] = [
-                BandNotificationPayload(
-                    title: BandNotificationFormatter.routeStartTitle,
-                    body: "Lurus 1.6 km • Jalan Raya Tonjong"
-                ),
-                BandNotificationPayload(
-                    title: BandNotificationFormatter.rerouteTitle,
-                    body: "Lurus 1.6 km • Jalan Raya Tonjong"
-                ),
-                BandNotificationPayload(
-                    title: "➡️ Belok kanan",
-                    body: "Belok kanan 200 m • Jalan Pemuda"
-                ),
-                BandNotificationPayload(
-                    title: "➡️ Belok kanan",
-                    body: "Belok kanan sekarang • Jalan Pemuda"
-                ),
-                BandNotificationPayload(
-                    title: BandNotificationFormatter.arrivalTitle,
-                    body: "Anda telah sampai di tujuan"
-                )
+
+            let steps: [(ParsedStep, CLLocationDistance, Bool)] = [
+                (ParsedStep(maneuver: .straight, roadName: "Jalan Raya Tonjong", rawInstruction: ""), 1600, false),
+                (ParsedStep(maneuver: .straight, roadName: "Jalan Raya Tonjong", rawInstruction: ""), 1600, true),
+                (ParsedStep(maneuver: .roundabout(exit: 2), roadName: "Jl. Sudirman", rawInstruction: ""), 150, false),
+                (ParsedStep(maneuver: .turnRight, roadName: "Jalan Pemuda", rawInstruction: ""), 200, false),
+                (ParsedStep(maneuver: .turnRight, roadName: "Jalan Pemuda", rawInstruction: ""), 15, false),
+                (ParsedStep(maneuver: .arrive, roadName: "Jalan Pemuda", rawInstruction: ""), 0, false)
             ]
+
+            var sequence: [BandNotificationPayload] = []
+            for (idx, item) in steps.enumerated() {
+                if !BandNotificationFormatter.shouldSendNotification(
+                    for: item.0.maneuver,
+                    notifyRoundabouts: includeRoundabouts
+                ) {
+                    continue
+                }
+                if idx == 0 {
+                    sequence.append(BandNotificationFormatter.formatRouteStart(
+                        firstStep: item.0,
+                        distanceMeters: item.1,
+                        style: style
+                    ))
+                } else if item.2 {
+                    sequence.append(BandNotificationFormatter.formatReroute(
+                        nextStep: item.0,
+                        distanceMeters: item.1,
+                        style: style
+                    ))
+                } else {
+                    sequence.append(BandNotificationFormatter.formatManeuver(
+                        step: item.0,
+                        distanceMeters: item.1,
+                        style: style
+                    ))
+                }
+            }
 
             for (index, item) in sequence.enumerated() {
                 if Task.isCancelled { return }
@@ -223,7 +264,9 @@ final class NavigationEngine: NSObject, ObservableObject {
                 }
             }
             if !Task.isCancelled {
-                self.statusMessage = "Simulasi selesai"
+                self.statusMessage = includeRoundabouts
+                    ? "Simulasi selesai"
+                    : "Simulasi selesai (bundaran dilewati)"
             }
         }
     }
@@ -273,7 +316,7 @@ final class NavigationEngine: NSObject, ObservableObject {
         firedThresholds.removeAll()
         consecutiveOffRouteCount = 0
 
-        guard let firstStep = parsedSteps.first else { return }
+        guard !parsedSteps.isEmpty else { return }
         let firstDistance = usableSteps.first?.distance ?? 0
         distanceToNextManeuver = firstDistance
 
@@ -282,11 +325,34 @@ final class NavigationEngine: NSObject, ObservableObject {
             firedThresholds.insert(threshold)
         }
 
-        let payload = isReroute
-            ? BandNotificationFormatter.formatReroute(nextStep: firstStep, distanceMeters: firstDistance)
-            : BandNotificationFormatter.formatRouteStart(firstStep: firstStep, distanceMeters: firstDistance)
-
-        dispatch(payload: payload)
+        if let eligibleIndex = BandNotificationFormatter.firstEligibleStepIndex(
+            in: parsedSteps,
+            notifyRoundabouts: notifyRoundabouts
+        ) {
+            let stepToShow = parsedSteps[eligibleIndex]
+            let accumulatedDistance = usableSteps.prefix(eligibleIndex + 1).reduce(0.0) { $0 + $1.distance }
+            let payload = isReroute
+                ? BandNotificationFormatter.formatReroute(
+                    nextStep: stepToShow,
+                    distanceMeters: accumulatedDistance,
+                    style: arrowStyle
+                )
+                : BandNotificationFormatter.formatRouteStart(
+                    firstStep: stepToShow,
+                    distanceMeters: accumulatedDistance,
+                    style: arrowStyle
+                )
+            dispatch(payload: payload)
+        } else if isReroute {
+            // Every step is a roundabout while suppressed; still confirm the route changed.
+            let title = arrowStyle == .classic ? BandNotificationFormatter.rerouteTitle : "🔁 RUTE BERUBAH"
+            dispatch(payload: BandNotificationPayload(
+                title: title,
+                body: "Lanjutkan sesuai peta",
+                maneuver: .straight,
+                isReroute: true
+            ))
+        }
         statusMessage = isReroute ? "Rute diperbarui" : "Navigasi aktif"
     }
 
@@ -300,13 +366,11 @@ final class NavigationEngine: NSObject, ObservableObject {
         // 1. Arrival check
         let distToDest = RouteGeometry.distance(location.coordinate, dest.coordinate)
         if distToDest <= 30 {
-            let arrival = BandNotificationPayload(
-                title: BandNotificationFormatter.arrivalTitle,
-                body: BandNotificationFormatter.formatBody(
-                    maneuver: .arrive,
-                    distanceMeters: 0,
-                    roadName: dest.name
-                )
+            let arrivalStep = ParsedStep(maneuver: .arrive, roadName: dest.name, rawInstruction: "")
+            let arrival = BandNotificationFormatter.formatManeuver(
+                step: arrivalStep,
+                distanceMeters: 0,
+                style: arrowStyle
             )
             dispatch(payload: arrival)
             stopNavigation()
@@ -350,8 +414,17 @@ final class NavigationEngine: NSObject, ObservableObject {
                     polylineCoords: stepPolylineCoords[currentStepIndex]
                 )
                 distanceToNextManeuver = stepDist
-                let payload = BandNotificationFormatter.formatManeuver(step: step, distanceMeters: stepDist)
-                dispatch(payload: payload)
+                if BandNotificationFormatter.shouldSendNotification(
+                    for: step.maneuver,
+                    notifyRoundabouts: notifyRoundabouts
+                ) {
+                    let payload = BandNotificationFormatter.formatManeuver(
+                        step: step,
+                        distanceMeters: stepDist,
+                        style: arrowStyle
+                    )
+                    dispatch(payload: payload)
+                }
             } else {
                 break
             }
@@ -373,8 +446,17 @@ final class NavigationEngine: NSObject, ObservableObject {
                 firedThresholds.insert(t)
             }
             _ = targetThreshold
-            let payload = BandNotificationFormatter.formatManeuver(step: step, distanceMeters: remaining)
-            dispatch(payload: payload)
+            if BandNotificationFormatter.shouldSendNotification(
+                for: step.maneuver,
+                notifyRoundabouts: notifyRoundabouts
+            ) {
+                let payload = BandNotificationFormatter.formatManeuver(
+                    step: step,
+                    distanceMeters: remaining,
+                    style: arrowStyle
+                )
+                dispatch(payload: payload)
+            }
         }
     }
 
@@ -394,6 +476,10 @@ final class NavigationEngine: NSObject, ObservableObject {
 
     private func dispatch(payload: BandNotificationPayload, delaySeconds: TimeInterval = 0) {
         currentPayload = payload
+        if let maneuver = payload.maneuver {
+            currentManeuver = maneuver
+        }
+        currentIsReroute = payload.isReroute
         let entry = NavigationLogEntry(timestamp: Date(), title: payload.title, body: payload.body)
         logs.insert(entry, at: 0)
         if logs.count > 40 {
