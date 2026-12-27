@@ -83,6 +83,80 @@ enum ManeuverType: Equatable, Hashable {
     }
 }
 
+enum BandDisplayStyle: String, CaseIterable, Identifiable {
+    case lengkap
+    case duaBelokan
+    case peta
+    case dasbor
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .lengkap: return "Lengkap"
+        case .duaBelokan: return "Dua belokan"
+        case .peta: return "Peta"
+        case .dasbor: return "Dasbor"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .lengkap:
+            return "Jarak, panah belokan besar, nama jalan, progres, dan estimasi tiba dalam satu layar."
+        case .duaBelokan:
+            return "Menampilkan belokan sekarang, petunjuk lajur simpang, dan belokan berikutnya."
+        case .peta:
+            return "Pratinjau jalur gelap dengan ringkasan jarak, nama jalan, dan sisa perjalanan."
+        case .dasbor:
+            return "Laju, arah, belokan, lajur, dan sisa perjalanan dalam satu layar. Hurufnya lebih kecil dari gaya lain. Batas kecepatan dan lajur hanya muncul bila tercatat di peta. Contoh di atas memakai angka contoh."
+        }
+    }
+}
+
+struct NavigationSnapshot: Equatable {
+    let currentStep: ParsedStep
+    let distanceToTurnMeters: CLLocationDistance
+    let nextStep: ParsedStep?
+    let nextStepDistanceMeters: CLLocationDistance?
+    let remainingRouteDistanceMeters: CLLocationDistance?
+    let remainingRouteTimeSeconds: TimeInterval?
+    let etaDate: Date?
+    let speedKmh: Int?
+    let headingDegrees: Int?
+    let progress: Double?
+
+    static var sample: NavigationSnapshot {
+        NavigationSnapshot(
+            currentStep: ParsedStep(
+                maneuver: .turnRight,
+                roadName: "Jalan Ir. H. Djuanda",
+                rawInstruction: "Belok kanan ke Jalan Ir. H. Djuanda"
+            ),
+            distanceToTurnMeters: 150,
+            nextStep: ParsedStep(
+                maneuver: .turnLeft,
+                roadName: "Jl. Diponegoro",
+                rawInstruction: "Belok kiri ke Jl. Diponegoro"
+            ),
+            nextStepDistanceMeters: 80,
+            remainingRouteDistanceMeters: 2000,
+            remainingRouteTimeSeconds: 300,
+            etaDate: Calendar.current.date(bySettingHour: 10, minute: 57, second: 0, of: Date()),
+            speedKmh: 42,
+            headingDegrees: 12,
+            progress: 0.55
+        )
+    }
+
+    static func compassLabel(from degrees: Int) -> String {
+        let normalized = ((degrees % 360) + 360) % 360
+        let labels = ["U", "TL", "T", "TG", "S", "BD", "B", "BL"]
+        let index = Int((Double(normalized) + 22.5) / 45.0) % 8
+        return labels[index]
+    }
+}
+
 enum ArrowStyle: String, CaseIterable, Identifiable {
     case bannerRow
     case doubleEmoji

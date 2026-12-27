@@ -25,6 +25,173 @@ enum BandNotificationFormatter {
         return String(format: "%.1f km", locale: posixLocale, kilometers)
     }
 
+    static func formatDurationMinutes(_ seconds: TimeInterval) -> String {
+        let minutes = max(1, Int((max(0, seconds) / 60.0).rounded()))
+        return "\(minutes) mnt"
+    }
+
+    static func formatETA(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = posixLocale
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
+    static func formatDisplayStyle(
+        _ snapshot: NavigationSnapshot,
+        displayStyle: BandDisplayStyle,
+        arrowStyle: ArrowStyle = .bannerRow,
+        isReroute: Bool = false,
+        isStart: Bool = false
+    ) -> BandNotificationPayload {
+        let step = snapshot.currentStep
+        let maneuver = step.maneuver
+        let road = cleanRoadName(step.roadName) ?? "Tujuan"
+        let distText = formatDistance(snapshot.distanceToTurnMeters)
+
+        if maneuver == .arrive {
+            return formatManeuver(step: step, distanceMeters: 0, style: arrowStyle)
+        }
+
+        let arrowToken: String = {
+            switch arrowStyle {
+            case .bannerRow: return maneuver.emoji
+            case .doubleEmoji: return maneuver.doubleEmoji
+            case .classic: return maneuver.emoji
+            }
+        }()
+
+        let prefixTag: String? = {
+            if isReroute { return "🔁 RUTE BERUBAH" }
+            if isStart { return "🧭 MULAI" }
+            return nil
+        }()
+
+        let nextLine: String? = {
+            guard let next = snapshot.nextStep else { return nil }
+            let nextDist = snapshot.nextStepDistanceMeters.map(formatDistance) ?? ""
+            let distPart = nextDist.isEmpty ? "" : "\(nextDist): "
+            return "Lalu \(next.maneuver.emoji) \(distPart)\(next.maneuver.shortLabel.lowercased())"
+        }()
+
+        let summaryLine: String? = {
+            var parts: [String] = []
+            if let remTime = snapshot.remainingRouteTimeSeconds {
+                parts.append(formatDurationMinutes(remTime))
+            }
+            if let remDist = snapshot.remainingRouteDistanceMeters {
+                parts.append(formatDistance(remDist))
+            }
+            if let eta = snapshot.etaDate {
+                parts.append("ETA \(formatETA(eta))")
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: " • ")
+        }()
+
+        switch displayStyle {
+        case .lengkap:
+            let title = prefixTag.map { "\($0) • \(arrowToken) \(distText)" }
+                ?? "\(arrowToken) \(distText) • \(maneuver.shortLabel)"
+            var lines: [String] = []
+            if arrowStyle == .bannerRow {
+                lines.append("\(maneuver.bannerArrows)  ke \(road)")
+            } else {
+                lines.append("ke \(road)")
+            }
+            if let remDist = snapshot.remainingRouteDistanceMeters,
+               let remTime = snapshot.remainingRouteTimeSeconds {
+                var footer = "Sisa \(formatDistance(remDist)), \(formatDurationMinutes(remTime))"
+                if let eta = snapshot.etaDate {
+                    footer += " • ETA \(formatETA(eta))"
+                }
+                lines.append(footer)
+            } else if let eta = snapshot.etaDate {
+                lines.append("ETA \(formatETA(eta))")
+            }
+            return BandNotificationPayload(
+                title: title,
+                body: lines.joined(separator: "\n"),
+                maneuver: maneuver,
+                isReroute: isReroute
+            )
+
+        case .duaBelokan:
+            let title = prefixTag.map { "\($0) • \(arrowToken) \(distText)" }
+                ?? "\(arrowToken) \(distText) • \(road)"
+            var lines: [String] = []
+            if arrowStyle == .bannerRow {
+                lines.append("\(maneuver.bannerArrows)  \(maneuver.shortLabel)")
+            } else {
+                lines.append(maneuver.shortLabel)
+            }
+            if let nextLine {
+                lines.append(nextLine)
+            }
+            return BandNotificationPayload(
+                title: title,
+                body: lines.joined(separator: "\n"),
+                maneuver: maneuver,
+                isReroute: isReroute
+            )
+
+        case .peta:
+            let title = prefixTag.map { "\($0) • \(arrowToken) \(distText)" }
+                ?? "\(arrowToken) \(distText) • \(road)"
+            var footerParts = [maneuver.shortLabel]
+            if let remDist = snapshot.remainingRouteDistanceMeters {
+                footerParts.append(formatDistance(remDist))
+            }
+            if let remTime = snapshot.remainingRouteTimeSeconds {
+                footerParts.append(formatDurationMinutes(remTime))
+            }
+            let prefix = arrowStyle == .bannerRow ? "\(maneuver.bannerArrows)  " : ""
+            return BandNotificationPayload(
+                title: title,
+                body: "\(prefix)\(footerParts.joined(separator: " • "))",
+                maneuver: maneuver,
+                isReroute: isReroute
+            )
+
+        case .dasbor:
+            var metrics: [String] = []
+            if let speed = snapshot.speedKmh, speed >= 0 {
+                metrics.append("\(speed) km/j")
+            }
+            if let heading = snapshot.headingDegrees, heading >= 0 {
+                let norm = ((heading % 360) + 360) % 360
+                metrics.append("\(NavigationSnapshot.compassLabel(from: norm)) \(norm)°")
+            }
+            let titleCore = "\(arrowToken) \(distText)"
+            let title: String
+            if let prefixTag {
+                title = "\(prefixTag) • \(titleCore)"
+            } else if !metrics.isEmpty {
+                title = "\(metrics.joined(separator: " • ")) • \(titleCore)"
+            } else {
+                title = "\(titleCore) • \(maneuver.shortLabel.uppercased())"
+            }
+
+            var lines: [String] = []
+            if arrowStyle == .bannerRow {
+                lines.append("\(maneuver.bannerArrows)  \(maneuver.shortLabel) • ke \(road)")
+            } else {
+                lines.append("\(maneuver.shortLabel) • ke \(road)")
+            }
+            if let nextLine {
+                lines.append(nextLine)
+            }
+            if let summaryLine {
+                lines.append(summaryLine)
+            }
+            return BandNotificationPayload(
+                title: title,
+                body: lines.joined(separator: "\n"),
+                maneuver: maneuver,
+                isReroute: isReroute
+            )
+        }
+    }
+
     static func shouldSendNotification(for maneuver: ManeuverType, notifyRoundabouts: Bool) -> Bool {
         if maneuver.isRoundabout && !notifyRoundabouts {
             return false

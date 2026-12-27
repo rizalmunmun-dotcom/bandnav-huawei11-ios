@@ -17,10 +17,22 @@ final class NavigationEngine: NSObject, ObservableObject {
     @Published var currentPayload: BandNotificationPayload?
     @Published var currentManeuver: ManeuverType = .straight
     @Published var currentIsReroute: Bool = false
+    @Published var activeSnapshot: NavigationSnapshot = .sample
+    @Published var currentSpeedKmh: Int?
+    @Published var currentHeadingDegrees: Int?
     @Published var statusMessage: String = "Siap digunakan"
     @Published var logs: [NavigationLogEntry] = []
 
     // User preferences persisted in UserDefaults
+    @Published var displayStyle: BandDisplayStyle {
+        didSet { UserDefaults.standard.set(displayStyle.rawValue, forKey: Keys.displayStyle) }
+    }
+    @Published var notificationsMuted: Bool {
+        didSet { UserDefaults.standard.set(notificationsMuted, forKey: Keys.notificationsMuted) }
+    }
+    @Published var vibrateBeforeTurn: Bool {
+        didSet { UserDefaults.standard.set(vibrateBeforeTurn, forKey: Keys.vibrateBeforeTurn) }
+    }
     @Published var arrowStyle: ArrowStyle {
         didSet { UserDefaults.standard.set(arrowStyle.rawValue, forKey: Keys.arrowStyle) }
     }
@@ -47,6 +59,9 @@ final class NavigationEngine: NSObject, ObservableObject {
     }
 
     private enum Keys {
+        static let displayStyle = "bandnav.displayStyle"
+        static let notificationsMuted = "bandnav.notificationsMuted"
+        static let vibrateBeforeTurn = "bandnav.vibrateBeforeTurn"
         static let arrowStyle = "bandnav.arrowStyle"
         static let notifyRoundabouts = "bandnav.notifyRoundabouts"
         static let offRouteThreshold = "bandnav.offRouteThreshold"
@@ -62,6 +77,7 @@ final class NavigationEngine: NSObject, ObservableObject {
 
     private var routePolylineCoords: [CLLocationCoordinate2D] = []
     private var stepPolylineCoords: [[CLLocationCoordinate2D]] = []
+    private var stepDistances: [CLLocationDistance] = []
     private var parsedSteps: [ParsedStep] = []
     private var firedThresholds: Set<Int> = []
     private var consecutiveOffRouteCount = 0
@@ -71,6 +87,10 @@ final class NavigationEngine: NSObject, ObservableObject {
 
     override init() {
         let defaults = UserDefaults.standard
+        let storedDisplay = defaults.string(forKey: Keys.displayStyle).flatMap(BandDisplayStyle.init(rawValue:))
+        self.displayStyle = storedDisplay ?? .dasbor
+        self.notificationsMuted = defaults.object(forKey: Keys.notificationsMuted) as? Bool ?? false
+        self.vibrateBeforeTurn = defaults.object(forKey: Keys.vibrateBeforeTurn) as? Bool ?? true
         let storedStyle = defaults.string(forKey: Keys.arrowStyle).flatMap(ArrowStyle.init(rawValue:))
         self.arrowStyle = storedStyle ?? .bannerRow
         self.notifyRoundabouts = defaults.object(forKey: Keys.notifyRoundabouts) as? Bool ?? true
@@ -179,7 +199,9 @@ final class NavigationEngine: NSObject, ObservableObject {
         activeRoute = nil
         routePolylineCoords = []
         stepPolylineCoords = []
+        stepDistances = []
         parsedSteps = []
+        activeSnapshot = .sample
         firedThresholds.removeAll()
         consecutiveOffRouteCount = 0
         currentStepIndex = 0
@@ -190,21 +212,37 @@ final class NavigationEngine: NSObject, ObservableObject {
     }
 
     func previewSamplePayload() -> BandNotificationPayload {
+        BandNotificationFormatter.formatDisplayStyle(
+            .sample,
+            displayStyle: displayStyle,
+            arrowStyle: arrowStyle
+        )
+    }
+
+    func sendStyleTestNotification(delaySeconds: TimeInterval = 3) {
+        let payload = previewSamplePayload()
+        dispatch(payload: payload, delaySeconds: delaySeconds, forceSound: true)
+        if notificationsMuted {
+            statusMessage = "Notifikasi sedang dimatikan (aktifkan toggle 'Matikan notifikasi' → off)"
+        } else {
+            statusMessage = delaySeconds > 0
+                ? "Uji gaya \(displayStyle.displayName) dikirim dalam \(Int(delaySeconds)) dtk — kunci layar iPhone!"
+                : "Uji gaya \(displayStyle.displayName) terkirim ke Band!"
+        }
+    }
+
+    func sendExactPhotoTestNotification(delaySeconds: TimeInterval = 3) {
         let sample = ParsedStep(
             maneuver: .straight,
             roadName: "Jalan Raya Tonjong",
             rawInstruction: "Lurus ke Jalan Raya Tonjong"
         )
-        return BandNotificationFormatter.formatReroute(
+        let payload = BandNotificationFormatter.formatReroute(
             nextStep: sample,
             distanceMeters: 1600,
             style: arrowStyle
         )
-    }
-
-    func sendExactPhotoTestNotification(delaySeconds: TimeInterval = 3) {
-        let payload = previewSamplePayload()
-        dispatch(payload: payload, delaySeconds: delaySeconds)
+        dispatch(payload: payload, delaySeconds: delaySeconds, forceSound: true)
         statusMessage = delaySeconds > 0
             ? "Notif uji dikirim dalam \(Int(delaySeconds)) dtk — kunci layar iPhone!"
             : "Notif uji terkirim ke Band!"
@@ -311,6 +349,7 @@ final class NavigationEngine: NSObject, ObservableObject {
         let usableSteps = validSteps.isEmpty ? route.steps : validSteps
 
         stepPolylineCoords = usableSteps.map { RouteGeometry.coordinates(from: $0.polyline) }
+        stepDistances = usableSteps.map { $0.distance }
         parsedSteps = usableSteps.map { BandNotificationFormatter.parseInstruction($0.instructions) }
         currentStepIndex = 0
         firedThresholds.removeAll()
@@ -329,20 +368,17 @@ final class NavigationEngine: NSObject, ObservableObject {
             in: parsedSteps,
             notifyRoundabouts: notifyRoundabouts
         ) {
-            let stepToShow = parsedSteps[eligibleIndex]
             let accumulatedDistance = usableSteps.prefix(eligibleIndex + 1).reduce(0.0) { $0 + $1.distance }
-            let payload = isReroute
-                ? BandNotificationFormatter.formatReroute(
-                    nextStep: stepToShow,
-                    distanceMeters: accumulatedDistance,
-                    style: arrowStyle
-                )
-                : BandNotificationFormatter.formatRouteStart(
-                    firstStep: stepToShow,
-                    distanceMeters: accumulatedDistance,
-                    style: arrowStyle
-                )
-            dispatch(payload: payload)
+            let snapshot = buildSnapshot(stepIndex: eligibleIndex, distanceToTurn: accumulatedDistance, route: route)
+            activeSnapshot = snapshot
+            let payload = BandNotificationFormatter.formatDisplayStyle(
+                snapshot,
+                displayStyle: displayStyle,
+                arrowStyle: arrowStyle,
+                isReroute: isReroute,
+                isStart: !isReroute
+            )
+            dispatch(payload: payload, forceSound: true)
         } else if isReroute {
             // Every step is a roundabout while suppressed; still confirm the route changed.
             let title = arrowStyle == .classic ? BandNotificationFormatter.rerouteTitle : "🔁 RUTE BERUBAH"
@@ -351,13 +387,72 @@ final class NavigationEngine: NSObject, ObservableObject {
                 body: "Lanjutkan sesuai peta",
                 maneuver: .straight,
                 isReroute: true
-            ))
+            ), forceSound: true)
         }
         statusMessage = isReroute ? "Rute diperbarui" : "Navigasi aktif"
     }
 
+    private func buildSnapshot(
+        stepIndex: Int,
+        distanceToTurn: CLLocationDistance,
+        route: MKRoute? = nil
+    ) -> NavigationSnapshot {
+        let clampedIndex = min(max(0, stepIndex), max(0, parsedSteps.count - 1))
+        let currentStep = parsedSteps[clampedIndex]
+
+        // Pick next visible step (skipping roundabout steps when disabled)
+        var nextIndex: Int?
+        var scanIndex = clampedIndex + 1
+        while scanIndex < parsedSteps.count {
+            if BandNotificationFormatter.shouldSendNotification(
+                for: parsedSteps[scanIndex].maneuver,
+                notifyRoundabouts: notifyRoundabouts
+            ) {
+                nextIndex = scanIndex
+                break
+            }
+            scanIndex += 1
+        }
+        let nextStep = nextIndex.map { parsedSteps[$0] }
+        let nextDistance = nextIndex.map { idx in
+            (clampedIndex + 1...idx).reduce(0.0) { sum, i in
+                sum + (i < stepDistances.count ? stepDistances[i] : 0)
+            }
+        }
+
+        let tailDistance = stepDistances.dropFirst(clampedIndex + 1).reduce(0.0, +)
+        let remainingDist = max(0, distanceToTurn + tailDistance)
+        let activeOrPassedRoute = route ?? activeRoute
+        let totalDistance = max(1, activeOrPassedRoute?.distance ?? remainingDist)
+        let progress = max(0, min(1, 1.0 - (remainingDist / totalDistance)))
+
+        let remainingTime: TimeInterval? = activeOrPassedRoute.map { r in
+            max(60, r.expectedTravelTime * (remainingDist / totalDistance))
+        }
+        let eta = remainingTime.map { Date().addingTimeInterval($0) }
+
+        return NavigationSnapshot(
+            currentStep: currentStep,
+            distanceToTurnMeters: distanceToTurn,
+            nextStep: nextStep,
+            nextStepDistanceMeters: nextDistance,
+            remainingRouteDistanceMeters: remainingDist,
+            remainingRouteTimeSeconds: remainingTime,
+            etaDate: eta,
+            speedKmh: currentSpeedKmh,
+            headingDegrees: currentHeadingDegrees,
+            progress: progress
+        )
+    }
+
     private func handleLocationUpdate(_ location: CLLocation) {
         userLocation = location
+        if location.speed >= 0 {
+            currentSpeedKmh = Int((location.speed * 3.6).rounded())
+        }
+        if location.course >= 0 {
+            currentHeadingDegrees = Int(location.course.rounded()) % 360
+        }
         guard isNavigating, !parsedSteps.isEmpty, let dest = destination else { return }
 
         // Ignore wildly inaccurate GPS jumps
@@ -418,12 +513,14 @@ final class NavigationEngine: NSObject, ObservableObject {
                     for: step.maneuver,
                     notifyRoundabouts: notifyRoundabouts
                 ) {
-                    let payload = BandNotificationFormatter.formatManeuver(
-                        step: step,
-                        distanceMeters: stepDist,
-                        style: arrowStyle
+                    let snapshot = buildSnapshot(stepIndex: currentStepIndex, distanceToTurn: stepDist)
+                    activeSnapshot = snapshot
+                    let payload = BandNotificationFormatter.formatDisplayStyle(
+                        snapshot,
+                        displayStyle: displayStyle,
+                        arrowStyle: arrowStyle
                     )
-                    dispatch(payload: payload)
+                    dispatch(payload: payload, forceSound: stepDist <= 30)
                 }
             } else {
                 break
@@ -436,6 +533,7 @@ final class NavigationEngine: NSObject, ObservableObject {
             polylineCoords: stepPolylineCoords[currentStepIndex]
         )
         distanceToNextManeuver = remaining
+        activeSnapshot = buildSnapshot(stepIndex: currentStepIndex, distanceToTurn: remaining)
 
         let step = parsedSteps[currentStepIndex]
         // Find the smallest threshold crossed so fast speeds never skip an alert,
@@ -445,17 +543,16 @@ final class NavigationEngine: NSObject, ObservableObject {
             for t in crossed {
                 firedThresholds.insert(t)
             }
-            _ = targetThreshold
             if BandNotificationFormatter.shouldSendNotification(
                 for: step.maneuver,
                 notifyRoundabouts: notifyRoundabouts
             ) {
-                let payload = BandNotificationFormatter.formatManeuver(
-                    step: step,
-                    distanceMeters: remaining,
-                    style: arrowStyle
+                let payload = BandNotificationFormatter.formatDisplayStyle(
+                    activeSnapshot,
+                    displayStyle: displayStyle,
+                    arrowStyle: arrowStyle
                 )
-                dispatch(payload: payload)
+                dispatch(payload: payload, forceSound: targetThreshold <= 50 || vibrateBeforeTurn)
             }
         }
     }
@@ -474,7 +571,7 @@ final class NavigationEngine: NSObject, ObservableObject {
         }
     }
 
-    private func dispatch(payload: BandNotificationPayload, delaySeconds: TimeInterval = 0) {
+    private func dispatch(payload: BandNotificationPayload, delaySeconds: TimeInterval = 0, forceSound: Bool = false) {
         currentPayload = payload
         if let maneuver = payload.maneuver {
             currentManeuver = maneuver
@@ -485,10 +582,12 @@ final class NavigationEngine: NSObject, ObservableObject {
         if logs.count > 40 {
             logs.removeLast()
         }
+        guard !notificationsMuted else { return }
         notificationService.send(
             payload: payload,
             replacePrevious: false,
             keepOnlyLatestInCenter: keepOnlyLatestNotification,
+            playSound: forceSound || vibrateBeforeTurn,
             delaySeconds: delaySeconds
         )
     }

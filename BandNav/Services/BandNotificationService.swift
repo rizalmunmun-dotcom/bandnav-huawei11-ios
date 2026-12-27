@@ -36,13 +36,14 @@ final class BandNotificationService {
         payload: BandNotificationPayload,
         replacePrevious: Bool = false,
         keepOnlyLatestInCenter: Bool = true,
+        playSound: Bool = true,
         delaySeconds: TimeInterval = 0
     ) {
         let content = UNMutableNotificationContent()
         content.title = payload.title
         content.body = payload.body
         // Default sound is required on iOS for ANCS vibration on most Huawei bands.
-        content.sound = .default
+        content.sound = playSound ? .default : nil
         content.categoryIdentifier = categoryId
         content.threadIdentifier = "bandnav-navigation"
 

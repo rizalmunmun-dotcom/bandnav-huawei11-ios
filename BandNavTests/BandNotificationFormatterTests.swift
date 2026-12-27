@@ -102,4 +102,37 @@ final class BandNotificationFormatterTests: XCTestCase {
         let sharedText = "Jalan Raya Tonjong\nhttps://maps.app.goo.gl/abc123XYZ"
         XCTAssertEqual(MapsURLParser.firstURLString(in: sharedText), "https://maps.app.goo.gl/abc123XYZ")
     }
+
+    func testDisplayStyleFormats() {
+        let sample = NavigationSnapshot.sample
+
+        let lengkap = BandNotificationFormatter.formatDisplayStyle(sample, displayStyle: .lengkap, arrowStyle: .doubleEmoji)
+        XCTAssertEqual(lengkap.title, "➡️➡️ 150 m • Belok kanan")
+        XCTAssertTrue(lengkap.body.contains("ke Jalan Ir. H. Djuanda"))
+        XCTAssertTrue(lengkap.body.contains("Sisa 2.0 km, 5 mnt"))
+
+        let duaBelokan = BandNotificationFormatter.formatDisplayStyle(sample, displayStyle: .duaBelokan, arrowStyle: .classic)
+        XCTAssertEqual(duaBelokan.title, "➡️ 150 m • Jalan Ir. H. Djuanda")
+        XCTAssertTrue(duaBelokan.body.contains("Lalu ⬅️ 80 m: belok kiri"))
+
+        let peta = BandNotificationFormatter.formatDisplayStyle(sample, displayStyle: .peta, arrowStyle: .classic)
+        XCTAssertEqual(peta.title, "➡️ 150 m • Jalan Ir. H. Djuanda")
+        XCTAssertEqual(peta.body, "Belok kanan • 2.0 km • 5 mnt")
+
+        let dasbor = BandNotificationFormatter.formatDisplayStyle(sample, displayStyle: .dasbor, arrowStyle: .bannerRow)
+        XCTAssertEqual(dasbor.title, "42 km/j • U 12° • ➡️ 150 m")
+        XCTAssertTrue(dasbor.body.contains("➡️ ➡️ ➡️  Belok kanan • ke Jalan Ir. H. Djuanda"))
+        XCTAssertTrue(dasbor.body.contains("Lalu ⬅️ 80 m: belok kiri"))
+        XCTAssertTrue(dasbor.body.contains("5 mnt • 2.0 km"))
+    }
+
+    func testCompassLabelsAndDuration() {
+        XCTAssertEqual(NavigationSnapshot.compassLabel(from: 0), "U")
+        XCTAssertEqual(NavigationSnapshot.compassLabel(from: 12), "U")
+        XCTAssertEqual(NavigationSnapshot.compassLabel(from: 90), "T")
+        XCTAssertEqual(NavigationSnapshot.compassLabel(from: 180), "S")
+        XCTAssertEqual(NavigationSnapshot.compassLabel(from: 270), "B")
+        XCTAssertEqual(BandNotificationFormatter.formatDurationMinutes(300), "5 mnt")
+        XCTAssertEqual(BandNotificationFormatter.formatDurationMinutes(10), "1 mnt")
+    }
 }

@@ -3,6 +3,12 @@
 Aplikasi iOS native (Swift + SwiftUI + MapKit) untuk menampilkan notifikasi navigasi belokan (*turn-by-turn*) dan perubahan rute (`Rute berubah`) ke **Huawei Band 11** dengan format tampilan seperti foto referensi:
 
 - **Judul**: `🔁 RUTE BERUBAH` atau arah belokan (`➡️ BELOK KANAN`, `⬅️ BELOK KIRI`, `⬆️ LURUS`, `🏁 TIBA DI TUJUAN`)
+- **4 Gaya Layar di tab Band (`Tampilan`)** — terinspirasi antarmuka dark-mode pengaturan band:
+  - **Lengkap**: jarak, panah belokan besar, nama jalan, progres, sisa jarak/waktu, dan ETA.
+  - **Dua belokan**: belokan sekarang, petunjuk lajur simpang, dan belokan berikutnya.
+  - **Peta**: pratinjau jalur gelap + ringkasan jarak, nama jalan, dan sisa perjalanan.
+  - **Dasbor (default)**: kecepatan (`km/j`), arah kompas (`U 12°`), belokan, lajur, belokan berikutnya, progres, sisa jarak/waktu, dan ETA.
+- **Toggle tambahan di tab Band**: **Matikan notifikasi**, **Getar menjelang belok**, dan tombol **Uji gaya \<Nama\> ke band**.
 - **Gaya panah yang bisa dipilih** (tab **Band** / **Setelan**):
   - **Baris Panah Besar (default)**: menampilkan 3 panah besar (`➡️ ➡️ ➡️`) + jarak di baris pertama, dan nama jalan di baris kedua agar langsung terbaca saat berkendara.
   - **Panah Ganda**: 2 panah tebal (`➡️➡️`) + judul huruf kapital.

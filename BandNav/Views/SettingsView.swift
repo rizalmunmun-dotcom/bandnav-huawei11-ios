@@ -38,16 +38,28 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        BandDisplaySettingsContent()
+                    } label: {
+                        HStack {
+                            Text("Gaya layar")
+                            Spacer()
+                            Text(navigator.displayStyle.displayName)
+                                .foregroundColor(.secondary)
+                        }
+                    }
                     Picker("Gaya panah", selection: $navigator.arrowStyle) {
                         ForEach(ArrowStyle.allCases) { style in
                             Text(style.displayName).tag(style)
                         }
                     }
-                    Text(navigator.arrowStyle.description)
+                    Toggle("Matikan notifikasi", isOn: $navigator.notificationsMuted)
+                    Toggle("Getar menjelang belok", isOn: $navigator.vibrateBeforeTurn)
+                    Text(navigator.displayStyle.description)
                         .font(.caption)
                         .foregroundColor(.secondary)
                 } header: {
-                    Text("Tampilan Panah di Band")
+                    Text("Tampilan Band")
                 }
 
                 Section {
